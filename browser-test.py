@@ -18,7 +18,15 @@ with server() as url,sync_playwright() as pw:
     for name,w,h in [('tablet-landscape',1280,800),('phone-portrait',390,844),('phone-landscape',844,390)]:
         ctx=b.new_context(viewport={'width':w,'height':h},has_touch=True,is_mobile=True)
         page=ctx.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-        page.goto(url+'/guided.html');page.locator('#agree').click()
+        page.goto(url+'/');assert page.locator('h1').inner_text()=='Dice Battlefield'
+        assert page.locator('#continueGame').is_disabled()
+        assert page.locator('#unitLegend .troop-icon svg path').count()==7
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.locator('#armyBuilder').click();assert page.locator('#setupRows .troop-icon svg path').count()==6
+        page.locator('#setupStart').click()
+        page.locator('#reference').click();assert page.locator('#referenceUnits .troop-icon').count()==7;page.locator('#closeRules').click()
+        page.locator('#newGame').click();page.get_by_role('link',name='Player vs Player',exact=False).click()
+        page.locator('#agree').click()
         page.locator('#setupPresetBoth').click();page.locator('#setupStart').click()
         page.locator('#offA').fill('6');page.locator('#offB').fill('1');page.locator('#physicalOff').click();page.locator('#south').click()
         # Deployment: red first, deterministic adjacent lanes.
@@ -46,7 +54,11 @@ with server() as url,sync_playwright() as pw:
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.evaluate('navigator.serviceWorker.ready');page.wait_for_function('navigator.serviceWorker.controller !== null')
         ctx.set_offline(True);page.reload();assert page.locator('#scoreB').inner_text()=='46'
-        page.locator('a[href="./index.html"]').first.click();assert page.locator('.brand').inner_text()=='Dice Battlefield'
+        page.locator('a[href="./index.html"]').first.click();assert page.locator('h1').inner_text()=='Dice Battlefield'
+        page.locator('#continueGame').click();page.get_by_role('link',name='Player vs Player',exact=False).click()
+        assert page.locator('#scoreB').inner_text()=='46'
+        page.goto(url+'/manual.html');assert page.locator('.brand').inner_text()=='Dice Battlefield'
+        assert page.locator('#roster .troop-icon').count()==15
         # CPU page is cached and can run without a network connection.
         page.goto(url+'/cpu.html')
         page.locator('#setupPresetBoth').click();page.locator('#setupStart').click()
@@ -156,6 +168,11 @@ with server() as url,sync_playwright() as pw:
         assert page.locator('#setupStart').is_enabled()
         page.locator('#setupStart').click()
         assert page.locator('#maxA').inner_text()=='10' and page.locator('#maxB').inner_text()=='10'
+        # New game opens setup without erasing a saved battle until Start is pressed.
+        page.goto(url+'/');page.locator('#newGame').click();page.get_by_role('link',name='Player vs Player',exact=False).click()
+        assert page.locator('#armySetup').evaluate('(d)=>d.open')
+        page.locator('#setupCancel').click();assert page.locator('#maxA').inner_text()=='24'
+        assert page.locator('#roster .troop-icon svg path').count()>0
         assert not errors,errors
         print(name,'PASS (guided, CPU, Player vs CPU, offline, save isolation)')
         ctx.close()
