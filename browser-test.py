@@ -46,7 +46,35 @@ with server() as url,sync_playwright() as pw:
         page.evaluate('navigator.serviceWorker.ready');page.wait_for_function('navigator.serviceWorker.controller !== null')
         ctx.set_offline(True);page.reload();assert page.locator('#scoreB').inner_text()=='46'
         page.locator('a[href="./index.html"]').first.click();assert page.locator('.brand').inner_text()=='Dice Battlefield'
+        # CPU page is cached and can run without a network connection.
+        page.goto(url+'/cpu.html')
+        page.locator('#cpuSeed').fill('123');page.locator('#cpuNew').click()
+        page.locator('#cpuStep').click();assert page.locator('#cpuSteps').inner_text()=='1'
+        page.locator('#cpuPlay').click()
+        page.wait_for_function('Number(document.querySelector("#cpuSteps").textContent)>=3')
+        page.locator('#cpuPlay').click()
+        paused=int(page.locator('#cpuSteps').inner_text());page.wait_for_timeout(850)
+        assert int(page.locator('#cpuSteps').inner_text())==paused
+        page.reload();assert int(page.locator('#cpuSteps').inner_text())==paused
+        assert 'Paused' in page.locator('#cpuStatus').inner_text()
+        page.locator('#cpuStep').click();assert int(page.locator('#cpuSteps').inner_text())==paused+1
+        # Roster inspection cannot move units or advance the computer.
+        saved=page.evaluate('localStorage.getItem("dice-battlefield-c5-cpu-v1")')
+        page.locator('#roster [data-id="A1"]').click()
+        assert page.evaluate('localStorage.getItem("dice-battlefield-c5-cpu-v1")')==saved
+        if name=='tablet-landscape':
+            page.locator('#cpuSpeed').select_option('0');page.locator('#cpuPlay').click()
+            page.wait_for_function('document.querySelector("#cpuPlay").disabled && /wins|Draw/.test(document.querySelector("#cpuStatus").textContent)',timeout=30000)
+            import json
+            result=page.evaluate('JSON.parse(localStorage.getItem("dice-battlefield-c5-cpu-v1"))')
+            expected=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require("./cpu-policy.js").simulate(123)))'],cwd=ROOT,text=True))
+            assert result['game']==expected['state'] and result['steps']==expected['steps']
+            assert result['events']==expected['events']
+            assert page.locator('#cpuStep').is_disabled()
+        page.locator('#logBtn').click();assert page.locator('#logText').inner_text();page.locator('[data-close="logDialog"]').click()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.goto(url+'/guided.html');assert page.locator('#scoreB').inner_text()=='46'
         assert not errors,errors
-        print(name,'PASS')
+        print(name,'PASS (guided, CPU, offline, save isolation)')
         ctx.close()
     b.close()

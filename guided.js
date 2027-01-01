@@ -1,18 +1,20 @@
 'use strict';
-const R=DiceRules,$=id=>document.getElementById(id),map=$('map'),board=$('board'),key='dice-battlefield-c5-guided-v1';
+const R=DiceRules,$=id=>document.getElementById(id),map=$('map'),board=$('board'),isCPU=document.body.dataset.mode==='cpu',key=isCPU?'dice-battlefield-c5-cpu-v1':'dice-battlefield-c5-guided-v1';
 let s=R.create(), selected=null,mode='move',facing=0, rollDraft={};let zoom=1,pan={x:0,y:0},w=0,h=0,fit=1,gesture=null,pointers=new Map();
-try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.version===1&&saved.units?.length===15&&saved.units.every((u,i)=>u.id===s.units[i].id&&u.die===s.units[i].die&&Number.isInteger(u.hp)&&u.hp>=0&&u.hp<=u.die))s=saved}catch{}
+let cpuSeed=12345,cpuRng=cpuSeed,cpuSteps=0,cpuEvents=[],cpuRunning=false,cpuTimer=null,cpuSpeed=600,cpuVisual=null;
+try{const record=JSON.parse(localStorage.getItem(key)),saved=isCPU?record?.game:record;if(saved?.version===1&&saved.units?.length===15&&saved.units.every((u,i)=>u.id===s.units[i].id&&u.die===s.units[i].die&&Number.isInteger(u.hp)&&u.hp>=0&&u.hp<=u.die)){s=saved;if(isCPU){cpuSeed=record.seed>>>0;cpuRng=record.rng>>>0;cpuSteps=record.steps||0;cpuEvents=Array.isArray(record.events)?record.events:[];cpuVisual=record.visual||null}}}catch{}
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(id,t,cls='')=>'<button id="'+id+'" class="'+cls+'">'+t+'</button>';
 const profile=u=>R.profiles[u.die];const chosen=()=>s.units.find(u=>u.id===selected);
 const alive=t=>s.units.filter(u=>R.side(u)===t).reduce((n,u)=>n+u.hp,0);
-function save(){try{localStorage.setItem(key,JSON.stringify(s));$('saved').textContent='Saved on this device'}catch{$('saved').textContent='Local save unavailable'}}
+function save(){try{localStorage.setItem(key,JSON.stringify(isCPU?{game:s,seed:cpuSeed,rng:cpuRng,steps:cpuSteps,events:cpuEvents,visual:cpuVisual}:s));$('saved').textContent='Saved on this device'}catch{$('saved').textContent='Local save unavailable'}}
 function hint(t){$('hint').textContent=t}
 function commit(fn){try{s=fn();rollDraft={};if(s.active)selected=s.active;else if(s.phase==='battle')selected=null;save();render()}catch(e){hint(e.message)}}
-function select(id){if(s.pending)return;const u=R.unit(s,id);if(s.active&&id!==s.active){const a=R.legalActions(s).find(a=>a.type===mode&&a.target===id);if(a&&mode!=='charge')commit(()=>R.action(s,a));else hint('Finish the active unit or select a highlighted target.');return}selected=id;facing=u.f;render()}
+function select(id){if(isCPU){selected=id;render();return}if(s.pending)return;const u=R.unit(s,id);if(s.active&&id!==s.active){const a=R.legalActions(s).find(a=>a.type===mode&&a.target===id);if(a&&mode!=='charge')commit(()=>R.action(s,a));else hint('Finish the active unit or select a highlighted target.');return}selected=id;facing=u.f;render()}
 function render(){ $('scoreA').textContent=alive('A');$('scoreB').textContent=alive('B');$('round').textContent=s.round?'R'+s.round:'';$('turn').textContent=s.phase==='finished'?'Winner: '+s.winner:s.phase==='battle'?'Round '+s.round+' · '+s.turn+' · '+(s.active?s.active+' · '+s.ap+' AP':'select unit'):s.phase==='deployment'?'Deployment · '+s.turn:'Setup / initiative';
 $('roster').innerHTML=s.units.map(u=>'<button class="unit '+(R.side(u)==='A'?'blue':'red')+(selected===u.id?' selected':'')+(s.active===u.id?' active-unit':'')+(s.done.includes(u.id)||!u.hp?' done':'')+'" data-id="'+u.id+'"><i>'+u.id+'</i><span>'+profile(u).name+'<small>'+(!u.hp?'Destroyed':s.done.includes(u.id)?'Activated':R.placed(u)?'X'+u.x+' Y'+u.y:'Undeployed')+'</small></span><b>'+u.hp+'</b></button>').join('');
 let html=''; const u=chosen(), a=R.legalActions(s);
+if(isCPU){renderCPU();draw();return}
 if(s.phase==='deployment-roll'||s.phase==='initiative-roll'){
  html='<h2>'+(s.phase==='deployment-roll'?'Deployment roll':'Round '+s.round+' initiative')+'</h2><p>Roll one D6 for each army. Reroll ties.</p>'+btn('digitalOff','Roll both D6','primary')+'<div class="row"><label>Blue D6<input id="offA" type="number" inputmode="numeric" min="1" max="6"></label><label>Red D6<input id="offB" type="number" inputmode="numeric" min="1" max="6"></label></div>'+btn('physicalOff','Enter physical rolls')+(s.log.length?'<p>'+esc(s.log.at(-1))+'</p>':'');
 }else if(s.phase==='deployment-choice'){html='<h2>'+s.winner+' won deployment</h2><p>Choose that army’s deployment zone; opponent places first.</p><div class="buttons">'+btn('north','North')+btn('south','South')+'</div>'}
@@ -27,7 +29,7 @@ else if(s.pending){const p=s.pending;html='<h2>'+p.attacker+' → '+p.target+'</
 $('panel').innerHTML=html;hint(s.pending?'Resolve the pending combat before continuing':s.active?'Choose an action, then tap a highlighted square or target.':s.phase==='deployment'?'Choose unit and place in highlighted zone.':'Choose the next action in the controls.');draw()}
 function bind(id,fn){const b=$(id);if(b)b.onclick=fn}
 // Delegation keeps controls working after each state transition.
-$('panel').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const id=b.id;const winner=s.winner;
+$('panel').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const id=b.id;const winner=s.winner;if(isCPU){cpuControl(id);return}
  if(b.dataset.face!==undefined){facing=+b.dataset.face;render();return}
  if(b.dataset.mode){mode=b.dataset.mode;render();return}
  if(b.dataset.pivot!==undefined){commit(()=>R.action(s,{type:'pivot',f:+b.dataset.pivot}));return}
@@ -42,13 +44,14 @@ function draw(){if(!w||!h)return;const {z,x,y}=geometry();map.setAttribute('view
  if(s.phase==='deployment'&&u&&!R.placed(u)&&R.side(u)===s.turn){for(let x=1;x<=30;x++)for(let y=1;y<=20;y++)if((s.turn===s.north?y<=4:y>=17)&&!R.live(s).some(v=>v.x===x&&v.y===y))out+=rect(x,y,'#85d9a3',.42)}
  if(s.active&&!s.pending){u=R.unit(s,s.active);if(mode==='shoot'&&profile(u).range&&!s.shot&&!R.contacts(s,u).length){const f=[[0,-1],[1,0],[0,1],[-1,0]][u.f];for(let x=1;x<=30;x++)for(let y=1;y<=20;y++){let dx=x-u.x,dy=y-u.y;if((dx||dy)&&dx*f[0]+dy*f[1]>=Math.abs(dx*f[1]-dy*f[0])&&R.edgeRange(u,{x,y})<=profile(u).range)out+=rect(x,y,'#efb665',.29)}}
  for(const a of acts.filter(q=>q.type===mode)){const v=a.target&&R.unit(s,a.target);if(a.x)out+=rect(a.x,a.y,mode==='charge'?'#f68074':'#7dd7a0');if(v)out+=rect(v.x,v.y,'#ffcf72',.9)}}
+ if(isCPU&&cpuVisual){const a=cpuVisual.from,b=cpuVisual.to;if(a&&b&&(a.x!==b.x||a.y!==b.y))out+='<line x1="'+((a.x-.5)*40)+'" y1="'+((a.y-.5)*40)+'" x2="'+((b.x-.5)*40)+'" y2="'+((b.y-.5)*40)+'" stroke="#ffdf8d" stroke-width="5" stroke-dasharray="10 5" opacity=".9" pointer-events="none"/>';if(b)out+='<circle cx="'+((b.x-.5)*40)+'" cy="'+((b.y-.5)*40)+'" r="24" fill="none" stroke="#ffdf8d" stroke-width="3" pointer-events="none"/>'}
  for(let x=1;x<=30;x++)out+='<text x="'+((x-.5)*40)+'" y="-6" text-anchor="middle" fill="#c1d1c4" font-size="15">'+x+'</text>';
  for(let y=1;y<=20;y++)out+='<text x="-6" y="'+((y-.5)*40+5)+'" text-anchor="end" fill="#c1d1c4" font-size="15">'+y+'</text>';
  for(const v of R.live(s).filter(R.placed)){const active=s.active===v.id,sel=selected===v.id;const target=acts.some(a=>a.type===mode&&a.target===v.id);out+='<g data-id="'+v.id+'" transform="translate('+((v.x-.5)*40)+' '+((v.y-.5)*40)+')"><rect x="-18" y="-18" width="36" height="36" rx="4" fill="'+(R.side(v)==='A'?'#3173b8':'#b64c40')+'" stroke="'+(target?'#ffdb62':active?'#7ee3ac':sel?'#fff3af':'#ddd')+'" stroke-width="'+(target||active||sel?3:1)+'" opacity="'+(s.done.includes(v.id)?.65:1)+'"/><path transform="rotate('+v.f*90+')" d="M-9 -12L0 -20L9 -12Z" fill="#fff4cb" pointer-events="none"/><text y="0" fill="white" font-size="11" font-weight="bold" text-anchor="middle" pointer-events="none">'+v.id+'</text><text y="14" fill="white" font-size="18" font-weight="bold" text-anchor="middle" pointer-events="none">'+v.hp+'</text></g>'}
  map.innerHTML=out+'</g>'}
 function local(e){const r=board.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
 function cell(p){const o=geometry();return {x:Math.floor((p.x-o.x)/o.z/40)+1,y:Math.floor((p.y-o.y)/o.z/40)+1}}
-function mapTap(p,id){const c=cell(p);if(s.phase==='deployment'&&chosen()&&!R.placed(chosen())&&!id){commit(()=>R.deploy(s,selected,c.x,c.y,facing));return}
+function mapTap(p,id){if(isCPU){if(id)select(id);return}const c=cell(p);if(s.phase==='deployment'&&chosen()&&!R.placed(chosen())&&!id){commit(()=>R.deploy(s,selected,c.x,c.y,facing));return}
  if(s.active){const a=R.legalActions(s).find(a=>a.type===mode&&(id&&a.target===id&&mode!=='charge'||a.x===c.x&&a.y===c.y));if(a){commit(()=>R.action(s,a));return}}
  if(id)select(id);else hint('Choose a highlighted legal destination.')}
 function zoomAt(next,p){const old=geometry(),wx=(p.x-old.x)/old.z,wy=(p.y-old.y)/old.z;zoom=Math.max(.8,Math.min(5,next));const z=fit*zoom;pan={x:p.x-(w-1200*z)/2-wx*z,y:p.y-(h-800*z)/2-wy*z};draw()}
@@ -58,11 +61,37 @@ function finish(e,cancel){const p=local(e);pointers.delete(e.pointerId);if(!gest
 board.onpointerup=e=>finish(e,false);board.onpointercancel=e=>finish(e,true);board.addEventListener('wheel',e=>{e.preventDefault();zoomAt(zoom*Math.exp(-e.deltaY*.002),local(e))},{passive:false});
 bind('minus',()=>zoomAt(zoom/1.3,{x:w/2,y:h/2}));bind('plus',()=>zoomAt(zoom*1.3,{x:w/2,y:h/2}));bind('fit',()=>{zoom=1;pan={x:0,y:0};draw()});
 new ResizeObserver(()=>{w=board.clientWidth;h=board.clientHeight;fit=Math.max(.05,Math.min((w-36)/1200,(h-36)/800));draw()}).observe(board);
-bind('reset',()=>{if(confirm('Start a new guided battle? Manual mode is not affected.')){selected=null;commit(()=>R.create())}});
-bind('logBtn',()=>{$('logText').textContent=s.log.join('\n')||'No actions yet.';$('logDialog').showModal()});
+bind('reset',()=>{if(isCPU){const wasRunning=cpuRunning;cpuStop();if(confirm('Start a new CPU battle? Guided and manual saves are not affected.'))cpuReset((cpuSeed+1)>>>0);else {render();if(wasRunning)cpuStart()}}else if(confirm('Start a new guided battle? Manual mode is not affected.')){selected=null;commit(()=>R.create())}});
+bind('logBtn',()=>{if(isCPU){cpuStop();render()}$('logText').textContent=(isCPU?cpuEvents:s.log).join('\n')||'No actions yet.';$('logDialog').showModal()});
 bind('freeDice',()=>{$('diceDialog').showModal()});bind('freeRoll',()=>{const n=+$('diceQty').value;if(!Number.isInteger(n)||n<1||n>20){$('freeResult').textContent='Choose 1–20 dice';return}$('freeResult').textContent=Array.from({length:n},()=>R.roll(+$('diceSides').value)).join(' · ')});
 bind('concede',()=>{if(s.phase==='finished')return;const t=prompt('Which army concedes? Enter A or B');if(t==='A'||t==='B')if(confirm(t+' concedes the battle?'))commit(()=>R.concede(s,t))});
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
 bind('agree',()=>{try{localStorage.setItem('dice-grid-preview-accepted','1')}catch{}$('notice').close()});$('notice').addEventListener('cancel',e=>e.preventDefault());
 try{if(!localStorage.getItem('dice-grid-preview-accepted'))$('notice').showModal()}catch{$('notice').showModal()}
+function renderCPU(){
+ const finished=s.phase==='finished',u=chosen(),latest=cpuEvents.at(-1)||'Ready to deploy both armies.';
+ $('panel').innerHTML='<h2>CPU vs CPU</h2><p class="status" id="cpuStatus">'+(finished?(s.winner==='draw'?'Draw':s.winner+' wins'):cpuRunning?'Playing':'Paused')+' · Step <span id="cpuSteps">'+cpuSteps+'</span></p><div class="buttons">'+btn('cpuPlay',cpuRunning?'Pause':'Play','primary')+btn('cpuStep','Step')+'</div><label>Playback speed<select id="cpuSpeed"><option value="600">1× Normal</option><option value="150">4× Fast</option><option value="30">20× Faster</option><option value="0">Fast-forward</option></select></label><p id="cpuDecision">'+esc(latest)+'</p><p>Round '+s.round+' / 6 · '+esc(s.phase.replaceAll('-',' '))+'</p>'+(s.active?'<p>'+s.active+' · '+s.ap+' AP remaining</p>':'')+(s.pending?'<p>'+s.pending.attacker+' vs '+s.pending.target+' · D'+s.pending.quantity+' attacks · D'+s.pending.attack+' vs D'+s.pending.defence+'</p>':'')+(u?'<p>Selected '+u.id+' · '+profile(u).name+' · '+u.hp+'/'+u.die+' strength</p>':'')+'<label>Battle seed<input id="cpuSeed" type="number" min="0" max="4294967295" value="'+cpuSeed+'" '+(cpuRunning?'disabled':'')+'></label>'+btn('cpuNew','New seeded battle')+'<p>Grid approximation · same C5 engine as guided mode.</p>';
+ $('cpuPlay').disabled=finished;$('cpuStep').disabled=finished||cpuRunning;$('cpuNew').disabled=cpuRunning;
+ $('cpuSpeed').value=String(cpuSpeed);$('cpuSpeed').onchange=e=>{cpuSpeed=+e.target.value;if(cpuRunning){clearTimeout(cpuTimer);cpuSchedule()}};
+ hint(latest);
+}
+function cpuStop(){cpuRunning=false;clearTimeout(cpuTimer);cpuTimer=null}
+function cpuReset(seed){cpuStop();cpuSeed=seed>>>0;cpuRng=cpuSeed;cpuSteps=0;cpuEvents=[];cpuVisual=null;selected=null;s=R.create();save();render()}
+function cpuApply(batch=1){
+ if(!isCPU||s.phase==='finished')return;
+ try{for(let i=0;i<batch&&s.phase!=='finished';i++){
+ if(cpuSteps>=2000)throw Error('CPU step limit reached');
+ const before=s,next=DiceCPU.step(s,cpuRng);s=next.state;cpuRng=next.rngState;cpuSteps++;cpuEvents.push(next.decision);
+ if(next.action){const a=next.action,u=R.unit(before,before.active);mode=a.type;const target=a.target?R.unit(before,a.target):null;cpuVisual={from:{x:u.x,y:u.y},to:a.x?{x:a.x,y:a.y}:target?{x:target.x,y:target.y}:{x:u.x,y:u.y}}}
+ if(next.kind==='activate'){cpuVisual=null;const choice=DiceCPU.chooseAction(s);mode=choice?.a.type||'move'}
+ if(next.kind==='deploy'||next.kind==='zone'||next.kind==='initiative')cpuVisual=null;
+ if(s.active)selected=s.active;
+ }
+ if(s.phase==='finished')cpuStop();save();render();
+ }catch(e){cpuStop();save();render();hint('CPU stopped: '+e.message)}
+}
+function cpuSchedule(){if(!cpuRunning||s.phase==='finished')return;cpuTimer=setTimeout(()=>{cpuApply(cpuSpeed===0?8:1);cpuSchedule()},cpuSpeed)}
+function cpuStart(){if(s.phase==='finished')return;cpuRunning=true;render();cpuSchedule()}
+function cpuControl(id){if(id==='cpuPlay'){if(cpuRunning){cpuStop();render()}else cpuStart()}else if(id==='cpuStep'&&!cpuRunning)cpuApply();else if(id==='cpuNew'&&!cpuRunning){const seed=Number($('cpuSeed').value);if(!Number.isInteger(seed)||seed<0||seed>4294967295||$('cpuSeed').value===''){hint('Enter a seed from 0 to 4294967295');return}if(cpuSteps===0||confirm('Replace this CPU battle with the selected seed?'))cpuReset(seed)}}
+if(isCPU)window.addEventListener('pagehide',cpuStop);
 render();if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

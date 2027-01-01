@@ -30,4 +30,4 @@ Run `python -m http.server 8000` and open `http://localhost:8000/guided.html`. T
 
 `node --test engine.test.cjs` for rules tests. `python browser-test.py` for local Chromium smoke tests (Python Playwright and Chromium required).
 
-The shared rules API is pure state transitions, with legal action enumeration, explicit combat roll inputs and injectable dice RNG; CPU strategy can later use the same engine. CPU vs CPU itself is not yet implemented.
+The shared rules API is pure state transitions, with legal action enumeration, explicit combat roll inputs and injectable dice RNG; CPU strategy can later use the same engine. CPU vs CPU now uses this shared engine; see CPU-DEVELOPMENT.md.
