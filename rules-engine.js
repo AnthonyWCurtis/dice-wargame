@@ -1,12 +1,11 @@
 /* Dice Battlefield C5 development engine. Pure state transitions; no DOM, timers or RNG dependencies. */
-(function(root,factory){const api=factory(); if(typeof module==='object'&&module.exports)module.exports=api;else root.DiceRules=api})(typeof globalThis!=='undefined'?globalThis:this,()=>{
+(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./army-list.js'):root.DiceArmies); if(typeof module==='object'&&module.exports)module.exports=api;else root.DiceRules=api})(typeof globalThis!=='undefined'?globalThis:this,Armies=>{
 'use strict';
 const D=[4,6,8,10,12,20], DIR=[{x:0,y:-1},{x:1,y:0},{x:0,y:1},{x:-1,y:0}];
 const profiles=Object.freeze(Object.fromEntries([[4,'Light infantry',3,9,20],[6,'Regular infantry',2,0,12],[8,'Heavy infantry',2,0,10],[10,'Cavalry',4,0,8],[12,'Monster',3,0,8],[20,'Legendary',3,0,8]].map(([die,name,move,range,melee])=>[die,Object.freeze({die,name,move,range,melee,defence:die,shoot:range?die:0})])));
 const clone=s=>JSON.parse(JSON.stringify(s)), other=s=>s==='A'?'B':'A', side=u=>u.id[0], live=s=>s.units.filter(u=>u.hp>0), placed=u=>Number.isInteger(u.x)&&Number.isInteger(u.y), onBoard=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=1&&x<=30&&y>=1&&y<=20;
 const ensure=(v,m)=>{if(!v)throw Error(m)}, dieOK=(n,d)=>Number.isInteger(n)&&n>=1&&n<=d;
-const units=()=>[4,4,6,6,8,10,10].map((die,i)=>({id:'A'+(i+1),die})).concat([4,4,4,4,4,4,12,12].map((die,i)=>({id:'B'+(i+1),die}))).map(u=>({...u,hp:u.die,x:null,y:null,f:side(u)==='A'?0:2}));
-function create(){return {version:1,units:units(),phase:'deployment-roll',north:null,turn:null,round:0,active:null,ap:0,shot:false,charged:null,done:[],winner:null,log:[],pending:null,starting:{A:48,B:48}}}
+function create(a=Armies.presets.A,b=Armies.presets.B){return {version:1,units:Armies.roster(a,b),phase:'deployment-roll',north:null,turn:null,round:0,active:null,ap:0,shot:false,charged:null,done:[],winner:null,log:[],pending:null,starting:{A:Armies.strength(a),B:Armies.strength(b)}}}
 const unit=(s,id)=>{const u=s.units.find(u=>u.id===id);ensure(u,'Unknown unit');return u};
 const log=(s,t)=>{s.log.push(t);if(s.log.length>200)s.log.shift()};
 const validSides=['A','B'];

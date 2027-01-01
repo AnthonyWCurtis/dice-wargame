@@ -5,7 +5,7 @@ const other=t=>t==='A'?'B':'A';
 const check=(v,m)=>{if(!v)throw Error(m)};
 const validDie=(v,d)=>Number.isInteger(v)&&v>=1&&v<=d;
 const clone=p=>JSON.parse(JSON.stringify(p));
-function create(human='A',seed=12345){check(['A','B'].includes(human),'Choose A or B');return {version:1,game:R.create(),human,seed:seed>>>0,rng:seed>>>0,events:[],draft:null,steps:0,visual:null,paused:false}}
+function create(human='A',seed=12345,a,b){check(['A','B'].includes(human),'Choose A or B');return {version:1,game:R.create(a,b),human,seed:seed>>>0,rng:seed>>>0,events:[],draft:null,steps:0,visual:null,paused:false}}
 function role(p){const s=p.game;if(s.phase==='finished')return 'finished';if(['deployment-roll','initiative-roll'].includes(s.phase))return 'human-rolloff';if(['deployment-choice','initiative-choice'].includes(s.phase))return s.winner===p.human?'human-choice':'cpu';if(s.phase==='deployment')return s.turn===p.human?'human-deploy':'cpu';if(s.pending){const ownAttack=R.side(R.unit(s,s.pending.attacker))===p.human;if(s.pending.count===null)return ownAttack?'human-count':'cpu';return ownAttack?'human-attack':'human-defence'}return s.turn===p.human?(s.active?'human-action':'human-activate'):'cpu'}
 function random(p,d,n=1){const g=C.generator(p.rng),a=Array.from({length:n},()=>R.roll(d,g.next));p.rng=g.state();return a}
 function prepare(p){const q=p.game.pending;if(!q||q.count===null){p.draft=null;return p}if(p.draft)return p;const mine=R.side(R.unit(p.game,q.attacker))===p.human;const die=mine?q.defence:q.attack;p.draft={attacker:q.attacker,target:q.target,count:q.count,cpuSide:mine?'defence':'attack',cpuDie:die,cpuRolls:random(p,die,q.count)};return p}

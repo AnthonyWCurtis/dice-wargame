@@ -19,6 +19,7 @@ with server() as url,sync_playwright() as pw:
         ctx=b.new_context(viewport={'width':w,'height':h},has_touch=True,is_mobile=True)
         page=ctx.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(url+'/guided.html');page.locator('#agree').click()
+        page.locator('#setupPresetBoth').click();page.locator('#setupStart').click()
         page.locator('#offA').fill('6');page.locator('#offB').fill('1');page.locator('#physicalOff').click();page.locator('#south').click()
         # Deployment: red first, deterministic adjacent lanes.
         for i in range(1,9):
@@ -48,6 +49,7 @@ with server() as url,sync_playwright() as pw:
         page.locator('a[href="./index.html"]').first.click();assert page.locator('.brand').inner_text()=='Dice Battlefield'
         # CPU page is cached and can run without a network connection.
         page.goto(url+'/cpu.html')
+        page.locator('#setupPresetBoth').click();page.locator('#setupStart').click()
         page.locator('#cpuSeed').fill('123');page.locator('#cpuNew').click()
         page.locator('#cpuStep').click();assert page.locator('#cpuSteps').inner_text()=='1'
         page.locator('#cpuPlay').click()
@@ -76,6 +78,7 @@ with server() as url,sync_playwright() as pw:
         page.goto(url+'/guided.html');assert page.locator('#scoreB').inner_text()=='46'
         # Player vs CPU: choose either army, physical deployment roll, alternating CPU placement.
         page.goto(url+'/versus.html')
+        page.locator('#setupPresetBoth').click();page.locator('#setupStart').click()
         page.locator('#humanB').click();assert 'You B' in page.locator('#turn').inner_text()
         page.locator('#humanA').click();assert 'You A' in page.locator('#turn').inner_text()
         for _ in range(12):
@@ -122,6 +125,37 @@ with server() as url,sync_playwright() as pw:
         page.locator('#logBtn').click();assert page.locator('#logText').inner_text();page.locator('[data-close="logDialog"]').click()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.goto(url+'/guided.html');assert page.locator('#scoreB').inner_text()=='46'
+        # Custom army builder, composition guard, saved list and dynamic offline state.
+        page.locator('#reset').click()
+        page.locator('#setupBudget').fill('24')
+        page.locator('#setupA').click();page.locator('#setupClear').click()
+        page.locator('[aria-label="Add D20"]').click()
+        assert page.locator('#setupStart').is_disabled()
+        assert 'Mainstay' in page.locator('#setupStats .setup-error').inner_text()
+        page.locator('#setupRandom').click()
+        assert '24/24 strength' in page.locator('#setupStats').inner_text()
+        page.locator('#setupName').fill('Test army');page.locator('#setupSave').click()
+        assert 'Army saved' in page.locator('#setupMessage').inner_text()
+        page.locator('#setupClear').click();page.locator('#setupSaved').select_option('0');page.locator('#setupLoad').click()
+        assert '24/24 strength' in page.locator('#setupStats').inner_text()
+        page.locator('#setupRandomBoth').click();page.locator('#setupStart').click()
+        assert page.locator('#maxA').inner_text()=='24' and page.locator('#maxB').inner_text()=='24'
+        assert page.locator('#roster [data-id]').count()<=12
+        page.reload();assert page.locator('#maxA').inner_text()=='24'
+        assert not page.locator('#armySetup').evaluate('(d)=>d.open')
+        # CPU-v-CPU new battle rerolls both compositions; original replay still works.
+        page.goto(url+'/cpu.html');page.locator('#reset').click()
+        page.locator('#setupBudget').fill('24');page.locator('#setupRandomBoth').click();page.locator('#setupStart').click()
+        assert page.locator('#maxA').inner_text()=='24'
+        page.locator('#reset').click();page.locator('#setupStart').click()
+        assert page.locator('#maxB').inner_text()=='24'
+        page.goto(url+'/versus.html');page.locator('#reset').click()
+        page.locator('#setupHuman').select_option('A');page.locator('#setupBudget').fill('24')
+        page.locator('#setupA').click();page.locator('#setupClear').click()
+        page.locator('[aria-label="Add D4"]').click();page.locator('[aria-label="Add D6"]').click()
+        assert page.locator('#setupStart').is_enabled()
+        page.locator('#setupStart').click()
+        assert page.locator('#maxA').inner_text()=='10' and page.locator('#maxB').inner_text()=='10'
         assert not errors,errors
         print(name,'PASS (guided, CPU, Player vs CPU, offline, save isolation)')
         ctx.close()

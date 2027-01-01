@@ -79,6 +79,6 @@ function step(s,seed){
  else{const choice=chooseAction(s);if(!choice){state=R.end(s);decision=s.active+' ends activation — no beneficial legal action';kind='end'}else{action=choice.a;state=R.action(s,action);decision=s.active+' '+action.type+(action.target?' '+action.target:'')+(action.x?' → X'+action.x+' Y'+action.y:'')+' · '+choice.why;kind=action.type}}
  return {state,rngState:g.state(),decision,kind,action};
 }
-function simulate(seed,maxSteps=2000){let state=R.create(),rngState=seed>>>0,steps=0,events=[];while(state.phase!=='finished'&&steps<maxSteps){const n=step(state,rngState);state=n.state;rngState=n.rngState;steps++;events.push(n.decision)}if(state.phase!=='finished')throw Error('CPU battle exceeded step limit');return {state,rngState,steps,events}}
+function simulate(seed,maxSteps=2000,a,b){let state=R.create(a,b),rngState=seed>>>0,steps=0,events=[];while(state.phase!=='finished'&&steps<maxSteps){const n=step(state,rngState);state=n.state;rngState=n.rngState;steps++;events.push(n.decision)}if(state.phase!=='finished')throw Error('CPU battle exceeded step limit');return {state,rngState,steps,events}}
 return Object.freeze({step,simulate,chooseAction,expected,generator});
 });
