@@ -74,7 +74,55 @@ with server() as url,sync_playwright() as pw:
         page.locator('#logBtn').click();assert page.locator('#logText').inner_text();page.locator('[data-close="logDialog"]').click()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.goto(url+'/guided.html');assert page.locator('#scoreB').inner_text()=='46'
+        # Player vs CPU: choose either army, physical deployment roll, alternating CPU placement.
+        page.goto(url+'/versus.html')
+        page.locator('#humanB').click();assert 'You B' in page.locator('#turn').inner_text()
+        page.locator('#humanA').click();assert 'You A' in page.locator('#turn').inner_text()
+        for _ in range(12):
+            page.locator('#vsRoll').fill('6');page.locator('#vsEnterOff').click()
+            if page.locator('#south').count():break
+        page.locator('#south').click()
+        for i in range(1,8):
+            page.wait_for_function('document.querySelector("#panel h2")?.textContent==="Deploy A"')
+            page.locator('#roster [data-id="A'+str(i)+'"]').click()
+            p=page.locator('#map').evaluate('(svg, pt)=>{let p=svg.createSVGPoint();p.x=(pt.x-.5)*40;p.y=(pt.y-.5)*40;let a=p.matrixTransform(svg.querySelector("g").getScreenCTM());return {x:a.x,y:a.y}}',{'x':i*3,'y':17})
+            page.touchscreen.tap(p['x'],p['y'])
+        page.locator('#vsRoll').wait_for()
+        for _ in range(12):
+            page.locator('#vsRoll').fill('6');page.locator('#vsEnterOff').click()
+            if page.locator('#first').count():break
+        page.locator('#first').click()
+        page.locator('#roster [data-id="A1"]').click();page.locator('#activate').click()
+        p=page.locator('#map').evaluate('(svg)=>{let p=svg.createSVGPoint();p.x=100;p.y=540;let a=p.matrixTransform(svg.querySelector("g").getScreenCTM());return {x:a.x,y:a.y}}')
+        page.touchscreen.tap(p['x'],p['y']);assert '1 AP' in page.locator('#panel .status').first.inner_text()
+        page.locator('#end').click();page.wait_for_function('document.querySelector("#panel h2")?.textContent==="CPU turn"')
+        page.wait_for_function('document.querySelector("#panel h2")?.textContent==="Activate A" || document.querySelector("#vsOpposedInput")',timeout=15000)
+        # Isolated combat fixtures for both directions of opposed dice.
+        import json
+        fixture_js="""const R=require('./rules-engine.js'),V=require('./versus-controller.js');let p=V.create('A',77),s=R.chooseZone(R.rollOff(p.game,6,1),'B');while(s.phase==='deployment'){const u=s.units.find(u=>R.side(u)===s.turn&&!R.placed(u));s=R.deploy(s,u.id,Number(u.id.slice(1))*3,s.turn==='A'?17:4,s.turn==='A'?0:2)}const first=process.argv[1];s=R.chooseFirst(R.rollOff(s,6,1),first);Object.assign(R.unit(s,'A1'),{x:2,y:12});Object.assign(R.unit(s,'B1'),{x:2,y:4});p.game=R.activate(s,first+'1');console.log(JSON.stringify(p));"""
+        def put_fixture(first):
+            data=json.loads(subprocess.check_output(['node','-e',fixture_js,first],cwd=ROOT,text=True))
+            page.evaluate('(data)=>localStorage.setItem("dice-battlefield-c5-versus-v1",JSON.stringify(data))',data)
+            page.reload()
+        put_fixture('A')
+        page.locator('[data-mode="shoot"]').click();page.locator('[data-target="B1"]').click()
+        page.locator('#vsCountInput').fill('4');page.locator('#vsEnterCount').click()
+        draft=page.evaluate('JSON.parse(localStorage.getItem("dice-battlefield-c5-versus-v1")).draft')
+        assert draft['cpuSide']=='defence' and len(draft['cpuRolls'])==4
+        page.reload();assert page.evaluate('JSON.parse(localStorage.getItem("dice-battlefield-c5-versus-v1")).draft')==draft
+        page.locator('#vsOpposedInput').fill('5 4 3 1');page.locator('#vsEnterOpposed').click()
+        assert page.evaluate('JSON.parse(localStorage.getItem("dice-battlefield-c5-versus-v1")).draft')==draft
+        page.locator('#vsOpposedInput').fill('4 4 3 1');page.locator('#vsEnterOpposed').click()
+        assert int(page.locator('#scoreB').inner_text())==48-sum(a>d for a,d in zip([4,4,3,1],draft['cpuRolls']))
+        put_fixture('B')
+        page.locator('#vsOpposedInput').wait_for(timeout=15000)
+        draft=page.evaluate('JSON.parse(localStorage.getItem("dice-battlefield-c5-versus-v1")).draft')
+        assert draft['cpuSide']=='attack';page.locator('#vsOpposedInput').fill(' '.join(['4']*draft['count']));page.locator('#vsEnterOpposed').click()
+        assert page.locator('#scoreA').inner_text()=='48'
+        page.locator('#logBtn').click();assert page.locator('#logText').inner_text();page.locator('[data-close="logDialog"]').click()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.goto(url+'/guided.html');assert page.locator('#scoreB').inner_text()=='46'
         assert not errors,errors
-        print(name,'PASS (guided, CPU, offline, save isolation)')
+        print(name,'PASS (guided, CPU, Player vs CPU, offline, save isolation)')
         ctx.close()
     b.close()
